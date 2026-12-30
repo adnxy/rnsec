@@ -219,6 +219,25 @@ function rangeMayResolveToFix(version: string, fixVersion: string | undefined): 
 }
 
 /**
+ * The advice for an `npm audit` result. npm may offer a "fix" that is a major downgrade
+ * (expo@49 for a project on expo 55), which must not be worded as an update.
+ */
+function auditFixAdvice(
+  fix: boolean | { name: string; version: string },
+  dependencies: Record<string, unknown>
+): string {
+  if (!fix) return 'No automatic fix available';
+  if (typeof fix !== 'object') return 'Fix available - run npm audit fix';
+
+  const declared = dependencies[fix.name];
+  const floor = typeof declared === 'string' ? declaredFloor(declared) : null;
+  if (floor && compareVersions(fix.version.split('-')[0], floor) < 0) {
+    return `No upgrade fix available (npm audit only offers a downgrade to ${fix.name}@${fix.version})`;
+  }
+  return `Update to ${fix.name}@${fix.version}`;
+}
+
+/**
  * Simple semantic version comparison
  */
 function compareVersions(v1: string, v2: string): number {
@@ -401,11 +420,10 @@ const packageJsonVulnerabilityRule: Rule = {
           ? viaInfo?.title
           : `Vulnerability in ${pkgName}`;
 
-        const fixInfo = vuln.fixAvailable
-          ? typeof vuln.fixAvailable === 'object'
-            ? ` Update to ${vuln.fixAvailable.name}@${vuln.fixAvailable.version}`
-            : ' Fix available - run npm audit fix'
-          : ' No automatic fix available';
+        const fixInfo = auditFixAdvice(vuln.fixAvailable, {
+          ...packageJson.dependencies,
+          ...packageJson.devDependencies,
+        });
 
         findings.push({
           ruleId: 'NPM_VULNERABLE_DEPENDENCY',
